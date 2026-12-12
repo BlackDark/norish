@@ -104,6 +104,19 @@ vi.mock("../../../../../packages/shared-react/src/groceries/use-pantry-query", (
     isUnavailable: pantryUnavailable,
   }),
 }));
+vi.mock("../../../../../packages/shared-react/src/groceries/use-bring", () => ({
+  useBringConfigQuery: () => ({ data: null }),
+  useBringMutations: () => ({
+    testConnection: vi.fn(async () => null),
+    isTesting: false,
+    saveConfig: vi.fn(async () => true),
+    isSaving: false,
+    deleteConfig: vi.fn(async () => true),
+    isDeleting: false,
+    addBringItems: vi.fn(async () => true),
+    isAddingToBring: false,
+  }),
+}));
 vi.mock("@norish/shared-react/platform", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   usePlatform: () => ({ toast: { show: () => undefined, translate: (id: string) => id } }),

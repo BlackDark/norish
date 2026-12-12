@@ -99,7 +99,11 @@ export async function saveBringConfig(
   let row: UserBringConfigDto | undefined;
 
   if (!existing) {
-    [row] = await db.insert(userBringConfig).values(encrypted).returning();
+    if (requestedVersion) {
+      return staleOutcome();
+    }
+
+    [row] = await db.insert(userBringConfig).values(encrypted).onConflictDoNothing().returning();
   } else {
     const whereConditions = [eq(userBringConfig.userId, userId)];
 

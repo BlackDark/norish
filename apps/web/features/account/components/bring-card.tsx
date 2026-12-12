@@ -4,8 +4,9 @@ import { useState } from "react";
 import { SettingRow } from "@/components/settings/setting-row";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { ActionButton, ActionButtonGroup } from "@/components/shared/action-button";
+import UiSwitch from "@/components/shared/ui-switch";
 import { ShoppingCartIcon } from "@heroicons/react/24/outline";
-import { Button, Input, Label, ListBox, Select, Switch, TextField } from "@heroui/react";
+import { Button, Input, Label, ListBox, Select, TextField } from "@heroui/react";
 import { useTranslations } from "next-intl";
 
 import type { BringListDto } from "@norish/shared/contracts/dto/bring-config";
@@ -41,7 +42,8 @@ export default function BringCard() {
     availableLists.find((list) => list.listUuid === selectedListUuid)?.name ??
     (selectedListUuid && selectedListUuid === config?.listUuid ? config.listName : null);
 
-  const canTest = email.trim().length > 0 && (password.length > 0 || Boolean(config));
+  const isBusy = isSaving || isDeleting;
+  const canTest = !isBusy && email.trim().length > 0 && (password.length > 0 || Boolean(config));
   const canSave = canTest && (!enabled || Boolean(selectedListUuid));
 
   const handleTest = async () => {
@@ -99,12 +101,24 @@ export default function BringCard() {
     <SettingsCard description={t("description")} icon={ShoppingCartIcon} title={t("title")}>
       <div className="flex flex-col gap-4">
         <div className="grid gap-3 md:grid-cols-2">
-          <TextField className="min-w-0" type="email" value={email} onChange={setEmailDraft}>
+          <TextField
+            className="min-w-0"
+            isDisabled={isBusy}
+            type="email"
+            value={email}
+            onChange={setEmailDraft}
+          >
             <Label>{t("email")}</Label>
             <Input placeholder={t("emailPlaceholder")} variant="secondary" />
           </TextField>
 
-          <TextField className="min-w-0" type="password" value={password} onChange={setPassword}>
+          <TextField
+            className="min-w-0"
+            isDisabled={isBusy}
+            type="password"
+            value={password}
+            onChange={setPassword}
+          >
             <Label>{t("password")}</Label>
             <Input
               placeholder={config ? t("passwordKeepPlaceholder") : t("passwordPlaceholder")}
@@ -122,6 +136,7 @@ export default function BringCard() {
             <Select
               aria-label={t("list")}
               className="min-w-56 flex-1"
+              isDisabled={isBusy}
               placeholder={t("listPlaceholder")}
               value={selectedListUuid}
               variant="secondary"
@@ -150,11 +165,12 @@ export default function BringCard() {
         </div>
 
         <SettingRow description={t("enabledDescription")} title={t("enabled")}>
-          <Switch isSelected={enabled} onChange={setEnabledDraft}>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch>
+          <UiSwitch
+            aria-label={t("enabled")}
+            isDisabled={isBusy}
+            isSelected={enabled}
+            onValueChange={setEnabledDraft}
+          />
         </SettingRow>
 
         <ActionButtonGroup>

@@ -70,9 +70,15 @@ describe("BringClient", () => {
 
     expect(itemsUrl).toBe("https://api.getbring.com/rest/v2/bringlists/list-1/items");
     expect(itemsInit?.method).toBe("PUT");
-    expect(JSON.parse(String(itemsInit?.body))).toEqual({
+    const parsedBody = JSON.parse(String(itemsInit?.body)) as {
+      changes: Array<Record<string, unknown>>;
+      sender: string;
+    };
+
+    expect(parsedBody).toEqual({
       changes: [
         {
+          uuid: expect.any(String),
           accuracy: "0.0",
           altitude: "0.0",
           latitude: "0.0",
@@ -82,6 +88,7 @@ describe("BringClient", () => {
           operation: "TO_PURCHASE",
         },
         {
+          uuid: expect.any(String),
           accuracy: "0.0",
           altitude: "0.0",
           latitude: "0.0",
@@ -93,6 +100,7 @@ describe("BringClient", () => {
       ],
       sender: "norish",
     });
+    expect(parsedBody.changes[0]?.uuid).not.toBe(parsedBody.changes[1]?.uuid);
   });
 
   it("throws BringAuthError on 401 during login", async () => {

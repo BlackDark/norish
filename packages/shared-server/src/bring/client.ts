@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import type { BringItemInputDto, BringListDto } from "@norish/shared/contracts/dto/bring-config";
@@ -213,6 +214,7 @@ export class BringClient {
     const headers = this.authHeaders({ "Content-Type": "application/json" });
     const payload = {
       changes: items.map((item) => ({
+        uuid: randomUUID(),
         accuracy: "0.0",
         altitude: "0.0",
         latitude: "0.0",
