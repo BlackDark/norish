@@ -247,6 +247,28 @@
       "created": "Utworzono",
       "shared": "Udostępniono",
       "lastOpened": "Ostatnio otwarto"
+    },
+    "bring": {
+      "title": "Bring! Shopping List",
+      "description": "Connect your Bring! account to send recipe ingredients straight to a Bring! shopping list — no public endpoints required.",
+      "email": "Bring! Email",
+      "emailPlaceholder": "you@example.com",
+      "password": "Bring! Password",
+      "passwordPlaceholder": "Enter your Bring! password",
+      "passwordKeepPlaceholder": "Leave blank to keep saved password",
+      "connectAndLoadLists": "Connect & load lists",
+      "connecting": "Connecting...",
+      "list": "Shopping list",
+      "listPlaceholder": "Choose a Bring! list",
+      "enabled": "Enable Bring!",
+      "enabledDescription": "Show an Add to Bring! button when adding recipe ingredients.",
+      "save": "Save",
+      "disconnect": "Disconnect",
+      "saved": "Bring! settings saved",
+      "saveFailed": "Failed to save Bring! settings",
+      "testFailed": "Could not sign in to Bring! — check your email and password",
+      "disconnected": "Bring! account disconnected",
+      "disconnectFailed": "Failed to disconnect Bring! account"
     }
   },
   "household": {

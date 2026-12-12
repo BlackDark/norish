@@ -15,6 +15,7 @@ export type * from "./dto/step-ingredients";
 export type * from "./dto/caldav-config";
 export type * from "./dto/caldav-sync-status";
 export type * from "./dto/caldav";
+export type * from "./dto/bring-config";
 export type * from "./dto/auth";
 export type * from "./dto/queue";
 export type * from "./dto/admin-jobs";

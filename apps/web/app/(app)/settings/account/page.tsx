@@ -10,6 +10,7 @@ export default function AccountSettingsPage() {
         client.query(trpc.user.getAllergies.queryOptions()),
         client.query(trpc.shareLinks.listMine.queryOptions()),
         client.query(trpc.siteAuthTokens.list.queryOptions()),
+        client.query(trpc.bring.getConfig.queryOptions()),
         client.query(trpc.config.localeConfig.queryOptions()),
         client.query(trpc.config.timersEnabled.queryOptions()),
         client.query(trpc.config.authProviders.queryOptions()),

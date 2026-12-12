@@ -18,6 +18,7 @@ import type { DbTransaction } from "@norish/db/drizzle";
 import { db } from "@norish/db/drizzle";
 
 import { sessions, users, verification } from "../schema/auth";
+import { userBringConfig } from "../schema/bring-config";
 import { userCaldavConfig } from "../schema/caldav-config";
 import { serverConfig } from "../schema/server-config";
 import { shareLinks } from "../schema/share-links";
@@ -132,6 +133,11 @@ export const MASTER_KEY_COLUMNS: Sealing[] = [
       userCaldavConfig.passwordEnc,
       userCaldavConfig.trustedCertificateEnc,
     ],
+  },
+  {
+    table: userBringConfig,
+    key: userBringConfig.userId,
+    sealed: [userBringConfig.emailEnc, userBringConfig.passwordEnc],
   },
   { table: siteAuthTokens, key: siteAuthTokens.id, sealed: [siteAuthTokens.valueEnc] },
   { table: serverConfig, key: serverConfig.id, sealed: [serverConfig.valueEnc] },

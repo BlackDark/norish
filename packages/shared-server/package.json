@@ -34,6 +34,7 @@
     "./archive/tandoor-parser": "./src/archive/tandoor-parser.ts",
     "./archive/recipe-keeper-parser": "./src/archive/recipe-keeper-parser.ts",
     "./archive/parser-helpers": "./src/archive/parser-helpers.ts",
+    "./bring/client": "./src/bring/client.ts",
     "./caldav/client": "./src/caldav/client.ts",
     "./caldav/trusted-certificate": "./src/caldav/trusted-certificate.ts",
     "./caldav/sync": "./src/caldav/sync.ts",

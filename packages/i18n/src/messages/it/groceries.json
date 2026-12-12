@@ -130,7 +130,10 @@
     "noAisle": "Nessuna corsia",
     "toBuy": "Da comprare",
     "inPantry": "Nella tua dispensa",
-    "keepFailed": "Impossibile aggiungerlo alla dispensa"
+    "keepFailed": "Impossibile aggiungerlo alla dispensa",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Scollega prodotto",

@@ -130,7 +130,10 @@
     "noAisle": "Ingen gang",
     "toBuy": "Skal købes",
     "inPantry": "I dit spisekammer",
-    "keepFailed": "Det kunne ikke tilføjes til spisekammeret"
+    "keepFailed": "Det kunne ikke tilføjes til spisekammeret",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Fjern kobling til produkt",

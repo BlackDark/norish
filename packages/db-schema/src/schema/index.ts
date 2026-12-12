@@ -27,6 +27,7 @@ export * from "./stores";
 export * from "./auth";
 export * from "./caldav-config";
 export * from "./caldav-sync-status";
+export * from "./bring-config";
 export * from "./server-config";
 export * from "./api-logs";
 export * from "./recipe-favorites";

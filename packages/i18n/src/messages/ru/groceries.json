@@ -130,7 +130,10 @@
     "noAisle": "Без ряда",
     "toBuy": "Купить",
     "inPantry": "В вашей кладовой",
-    "keepFailed": "Не удалось добавить в кладовую"
+    "keepFailed": "Не удалось добавить в кладовую",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Отвязать товар",

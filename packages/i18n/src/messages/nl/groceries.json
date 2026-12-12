@@ -130,7 +130,10 @@
     "noAisle": "Geen gangpad",
     "toBuy": "Te kopen",
     "inPantry": "In je voorraadkast",
-    "keepFailed": "Dat kon niet aan je voorraadkast worden toegevoegd"
+    "keepFailed": "Dat kon niet aan je voorraadkast worden toegevoegd",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Product ontkoppelen",

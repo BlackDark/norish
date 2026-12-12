@@ -36,6 +36,7 @@ export type { PickedFood } from "./types";
 export { isUnsyncedPantryItem, mergePantryAdded, mergePantryRemoved } from "./pantry-merge";
 export { useAisleChoice } from "./use-aisle-choice";
 export { useAddAtOnce } from "./use-add-at-once";
+export { useBringConfigQuery, useBringMutations } from "./use-bring";
 export { useGroceriesMutations } from "./use-groceries-mutations";
 export {
   useGroceriesQuery,

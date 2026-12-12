@@ -11,6 +11,7 @@ export const DEMO_REFUSED_PROCEDURES = [
   "siteAuthTokens.update",
   "siteAuthTokens.remove",
   "caldav.",
+  "bring.",
   "households.leave",
   "households.join",
   "households.transferAdmin",

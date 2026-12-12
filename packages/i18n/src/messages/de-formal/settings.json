@@ -247,6 +247,28 @@
       "created": "Erstellt",
       "shared": "Geteilt",
       "lastOpened": "Zuletzt geöffnet"
+    },
+    "bring": {
+      "title": "Bring! Einkaufsliste",
+      "description": "Verbinden Sie Ihr Bring!-Konto, um Rezeptzutaten direkt an eine Bring!-Einkaufsliste zu senden — ohne öffentliche Endpunkte.",
+      "email": "Bring!-E-Mail",
+      "emailPlaceholder": "name@beispiel.de",
+      "password": "Bring!-Passwort",
+      "passwordPlaceholder": "Bring!-Passwort eingeben",
+      "passwordKeepPlaceholder": "Leer lassen, um das gespeicherte Passwort zu behalten",
+      "connectAndLoadLists": "Verbinden & Listen laden",
+      "connecting": "Verbinde...",
+      "list": "Einkaufsliste",
+      "listPlaceholder": "Bring!-Liste auswählen",
+      "enabled": "Bring! aktivieren",
+      "enabledDescription": "Zeigt beim Hinzufügen von Rezeptzutaten einen „Zu Bring! hinzufügen“-Button an.",
+      "save": "Speichern",
+      "disconnect": "Trennen",
+      "saved": "Bring!-Einstellungen gespeichert",
+      "saveFailed": "Bring!-Einstellungen konnten nicht gespeichert werden",
+      "testFailed": "Anmeldung bei Bring! fehlgeschlagen — bitte E-Mail und Passwort prüfen",
+      "disconnected": "Bring!-Konto getrennt",
+      "disconnectFailed": "Bring!-Konto konnte nicht getrennt werden"
     }
   },
   "household": {
