@@ -30,11 +30,52 @@ RUN --mount=type=bind,source=package.json,target=/tmp/package.json \
 # inside node_modules.
 ENV PNPM_CONFIG_STORE_DIR=/root/.local/share/pnpm/store
 
+##############################
+# Parser Python runtime & venv (independent of Node/web source changes)
+##############################
+FROM base AS parser-venv
+
 COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /uvx /bin/
 
 ENV UV_LINK_MODE=copy \
   UV_PYTHON_DOWNLOADS=0 \
   UV_PYTHON_INSTALL_DIR=/app/.uv/python
+
+COPY .python-version ./
+
+RUN --mount=type=cache,target=/root/.local/share/uv/python \
+  UV_PYTHON_DOWNLOADS=1 uv python install
+
+COPY apps/parser-api ./apps/parser-api
+
+# The yt-dlp group is the release the image runs as /app/bin/yt-dlp, on this same Python.
+RUN --mount=type=cache,target=/root/.cache/uv \
+  --mount=type=cache,target=/root/.local/share/uv/python \
+  UV_PYTHON_DOWNLOADS=0 uv sync --project /app/apps/parser-api --locked --group yt-dlp && \
+  # The test suites the parser's packages ship load at no point (Cryptodome's is SelfTest).
+  find /app/apps/parser-api/.venv/lib -type d \( -path '*/site-packages/*/tests' \
+  -o -path '*/site-packages/Cryptodome/SelfTest' \) -prune -exec rm -rf {} + && \
+  # lxml's Cython sources and C headers serve only extensions built against it.
+  rm -rf /app/apps/parser-api/.venv/lib/python3.*/site-packages/lxml/includes && \
+  find /app/apps/parser-api/.venv/lib/python3.*/site-packages/lxml \( -name '*.pyx' -o -name '*.pxi' \
+  -o -name '*.pxd' -o -name '*.h' \) -delete && \
+  # yt-dlp's and mutagen's man pages and shell completions.
+  rm -rf /app/apps/parser-api/.venv/share && \
+  # Wheels ship their native libraries with debug info (curl_cffi's is 39 MB, 6 MB without).
+  apk add --no-cache binutils && \
+  find /app/apps/parser-api/.venv/lib -type f \( -name '*.so' -o -name '*.so.*' \) \
+  -exec strip --strip-unneeded {} +
+
+# What the parser and yt-dlp never load from their static Python: libpython, Tk, IDLE, pip, headers,
+# build config, the REPL, pydoc topics, unittest, profilers, turtle; binaries lose symbol tables.
+RUN cd /app/.uv/python/cpython-* && \
+  rm -rf lib/libpython3*.so* include share lib/tcl* lib/tk* lib/itcl* lib/thread* lib/libtcl* \
+  lib/pkgconfig lib/python3.*/tkinter lib/python3.*/idlelib lib/python3.*/turtledemo \
+  lib/python3.*/turtle.py lib/python3.*/ensurepip lib/python3.*/site-packages/pip* \
+  lib/python3.*/lib-dynload/_tkinter* lib/python3.*/config-3.* lib/python3.*/_pyrepl \
+  lib/python3.*/pydoc_data lib/python3.*/unittest lib/python3.*/profiling \
+  bin/idle3* bin/pip* bin/pydoc3* bin/python3*-config && \
+  strip --strip-unneeded bin/python3.* lib/python3.*/lib-dynload/*.so
 
 ##############################
 # All Dependencies (for build)
@@ -66,43 +107,11 @@ COPY --from=deps /app/node_modules ./node_modules
 
 COPY . .
 
-RUN --mount=type=cache,target=/root/.local/share/uv/python \
-  UV_PYTHON_DOWNLOADS=1 uv python install
-
 # Only the root node_modules comes over from the deps stage, and the repo copy
 # leaves out every other node_modules: this install recreates the nested ones
 # under packages/* and apps/* from the store.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
   pnpm install --frozen-lockfile --ignore-scripts --child-concurrency=1
-
-# The yt-dlp group is the release the image runs as /app/bin/yt-dlp, on this same Python.
-RUN --mount=type=cache,target=/root/.cache/uv \
-  --mount=type=cache,target=/root/.local/share/uv/python \
-  UV_PYTHON_DOWNLOADS=0 uv sync --project /app/apps/parser-api --locked --group yt-dlp && \
-  # The test suites the parser's packages ship load at no point (Cryptodome's is SelfTest).
-  find /app/apps/parser-api/.venv/lib -type d \( -path '*/site-packages/*/tests' \
-  -o -path '*/site-packages/Cryptodome/SelfTest' \) -prune -exec rm -rf {} + && \
-  # lxml's Cython sources and C headers serve only extensions built against it.
-  rm -rf /app/apps/parser-api/.venv/lib/python3.*/site-packages/lxml/includes && \
-  find /app/apps/parser-api/.venv/lib/python3.*/site-packages/lxml \( -name '*.pyx' -o -name '*.pxi' \
-  -o -name '*.pxd' -o -name '*.h' \) -delete && \
-  # yt-dlp's and mutagen's man pages and shell completions.
-  rm -rf /app/apps/parser-api/.venv/share && \
-  # Wheels ship their native libraries with debug info (curl_cffi's is 39 MB, 6 MB without).
-  apk add --no-cache binutils && \
-  find /app/apps/parser-api/.venv/lib -type f \( -name '*.so' -o -name '*.so.*' \) \
-  -exec strip --strip-unneeded {} +
-
-# What the parser and yt-dlp never load from their static Python: libpython, Tk, IDLE, pip, headers,
-# build config, the REPL, pydoc topics, unittest, profilers, turtle; binaries lose symbol tables.
-RUN cd /app/.uv/python/cpython-* && \
-  rm -rf lib/libpython3*.so* include share lib/tcl* lib/tk* lib/itcl* lib/thread* lib/libtcl* \
-  lib/pkgconfig lib/python3.*/tkinter lib/python3.*/idlelib lib/python3.*/turtledemo \
-  lib/python3.*/turtle.py lib/python3.*/ensurepip lib/python3.*/site-packages/pip* \
-  lib/python3.*/lib-dynload/_tkinter* lib/python3.*/config-3.* lib/python3.*/_pyrepl \
-  lib/python3.*/pydoc_data lib/python3.*/unittest lib/python3.*/profiling \
-  bin/idle3* bin/pip* bin/pydoc3* bin/python3*-config && \
-  strip --strip-unneeded bin/python3.* lib/python3.*/lib-dynload/*.so
 
 # NODE_ENV matches what CI exports around the same `pnpm run build` (and turbo
 # passes it through to every package build), so the image build can never
@@ -113,9 +122,10 @@ ENV NODE_ENV=production \
   SKIP_ENV_VALIDATION=1 \
   TURBO_CONCURRENCY=10
 
-# The image takes .next as it is, less what only the build and the tracer
-# read: the caches, the type output, source maps and the trace files.
-RUN pnpm run build && \
+# Build only @norish/web and its workspace dependencies (skips unused apps like
+# @norish/landing). The image takes .next as it is, less what only the build and
+# the tracer read: the caches, the type output, source maps and the trace files.
+RUN pnpm exec turbo run build --filter=@norish/web... && \
   rm -rf apps/web/.next/cache apps/web/.next/trace \
   apps/web/.next/dev apps/web/.next/diagnostics apps/web/.next/types && \
   find apps/web/.next -type f \( -name '*.map' -o -name '*.nft.json' \) -delete
@@ -124,7 +134,8 @@ RUN pnpm run build && \
 # other install: node_modules/.pnpm is the store, and every package, the
 # @norish/* workspace copies included, loads its own dependencies from it. It
 # installs the versions pnpm-lock.yaml records.
-RUN pnpm deploy --filter @norish/web --prod /app/deploy && \
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+  pnpm deploy --filter @norish/web --prod --ignore-scripts /app/deploy && \
   cd /app/deploy/node_modules/.pnpm && \
   # Build-time packages that reach the production closure through required
   # peers: TypeScript as tRPC's, and Babel, type declarations and Tailwind with
@@ -296,8 +307,8 @@ COPY --from=build --chown=${UID}:${GID} /app/deploy/node_modules/ ./node_modules
 
 # --- Public assets and the parser ---
 COPY --from=build --chown=${UID}:${GID} /app/apps/web/public/ ./apps/web/public/
-COPY --from=build --chown=${UID}:${GID} /app/apps/parser-api/ ./apps/parser-api/
-COPY --from=build --chown=${UID}:${GID} /app/.uv/python/ /app/.uv/python/
+COPY --from=parser-venv --chown=${UID}:${GID} /app/apps/parser-api/ ./apps/parser-api/
+COPY --from=parser-venv --chown=${UID}:${GID} /app/.uv/python/ /app/.uv/python/
 
 # --- Custom server, compiled to JavaScript ---
 # Its package.json says "type": "module". The hooks resolve the compiled workspace's
