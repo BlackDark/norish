@@ -37,12 +37,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: ".nvmrc"
+          fetch-depth: 1
 
       - name: Resolve GHCR image names
         id: image
@@ -70,7 +65,7 @@ jobs:
           set -euo pipefail
           git fetch --tags --force
 
-          VERSION="$(node -p "require('./package.json').version")"
+          VERSION="$(jq -r '.version' package.json)"
           if [[ "$VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-.*)?$ ]]; then
             CORE="${BASH_REMATCH[1]}"
             SUFFIX="${BASH_REMATCH[2]}"
@@ -112,9 +107,74 @@ jobs:
             echo "tag=${next_tag}"
           } >> "$GITHUB_OUTPUT"
 
+  # Next.js output (.next/) is architecture-independent JS/CSS/HTML. Building it
+  # once on the faster arm64 runner with persistent Turbo and Next.js caches avoids
+  # running the slow amd64 build twice and lets per-arch Docker jobs skip
+  # devDependencies completely.
+  build-web:
+    name: Build web bundle
+    needs: prepare
+    if: ${{ needs.prepare.outputs.should_release == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install web dependencies
+        uses: ./tooling/github/setup
+        with:
+          install-filter: "@norish/web..."
+
+      - name: Cache Turbo and Next.js build
+        uses: actions/cache@v6
+        with:
+          path: |
+            .turbo/cache
+            apps/web/.next/cache
+          key: fork-web-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            fork-web-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            fork-web-build-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build @norish/web
+        env:
+          NODE_ENV: production
+          DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
+          SKIP_ENV_VALIDATION: "1"
+          SKIP_NEXT_TYPECHECK: "1"
+          TURBO_CONCURRENCY: "10"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm exec turbo run build --filter=@norish/web...
+
+      # Pack with tar to preserve relative symlinks in .next/node_modules, and
+      # exclude build-only files without deleting apps/web/.next/cache on disk so
+      # the post-job cache step persists it for the next run.
+      - name: Pack prebuilt .next
+        run: |
+          set -euo pipefail
+          tar \
+            --exclude='./cache' \
+            --exclude='./trace' \
+            --exclude='./dev' \
+            --exclude='./diagnostics' \
+            --exclude='./types' \
+            --exclude='*.map' \
+            --exclude='*.nft.json' \
+            -czf /tmp/prebuilt-next.tar.gz \
+            -C apps/web/.next .
+
+      - name: Upload prebuilt .next
+        uses: actions/upload-artifact@v7
+        with:
+          name: prebuilt-next
+          path: /tmp/prebuilt-next.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
   build:
     name: linux/${{ matrix.arch }}
-    needs: prepare
+    needs: [prepare, build-web]
     if: ${{ needs.prepare.outputs.should_release == 'true' }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
@@ -128,14 +188,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Free up disk space
+      - name: Download prebuilt .next
+        uses: actions/download-artifact@v8
+        with:
+          name: prebuilt-next
+          path: /tmp
+
+      - name: Extract prebuilt .next
         run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo docker system prune -af
-          df -h
+          set -euo pipefail
+          mkdir -p /tmp/prebuilt-next
+          tar -xzf /tmp/prebuilt-next.tar.gz -C /tmp/prebuilt-next
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -162,12 +225,16 @@ jobs:
           context: .
           file: ./docker/Dockerfile
           platforms: linux/${{ matrix.arch }}
+          build-args: |
+            NEXT_BUILD_STAGE=prebuilt
+          build-contexts: |
+            prebuilt-next=/tmp/prebuilt-next
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.prepare.outputs.tag }}
           outputs: type=image,name=${{ needs.prepare.outputs.primary_image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=registry,ref=${{ needs.prepare.outputs.cache_image }}:${{ matrix.arch }}
-          cache-to: type=registry,ref=${{ needs.prepare.outputs.cache_image }}:${{ matrix.arch }},mode=max,image-manifest=true,oci-mediatypes=true
+          cache-to: type=registry,ref=${{ needs.prepare.outputs.cache_image }}:${{ matrix.arch }},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3
 
       - name: Export digest
         env:
@@ -195,7 +262,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Download digests
         uses: actions/download-artifact@v8
@@ -203,9 +270,6 @@ jobs:
           path: /tmp/digests
           pattern: digests-*
           merge-multiple: true
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR
         uses: docker/login-action@v4
