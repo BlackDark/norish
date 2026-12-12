@@ -38,6 +38,10 @@ export default withSerwist(
       root: resolve(configDirectory, "../.."),
     },
     productionBrowserSourceMaps: false,
+    // Release workflows that already run typecheck can opt out of Next's duplicate tsc pass.
+    typescript: {
+      ignoreBuildErrors: process.env.SKIP_NEXT_TYPECHECK === "1",
+    },
     // Norish never uses the image optimizer, and /_next/image is unauthenticated
     // (the auth proxy skips _next); unoptimized makes Next answer it with 404.
     images: { unoptimized: true },
