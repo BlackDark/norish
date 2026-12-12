@@ -130,7 +130,10 @@
     "noAisle": "Kein Gang",
     "toBuy": "Einzukaufen",
     "inPantry": "In deiner Vorratskammer",
-    "keepFailed": "Das konnte nicht zur Vorratskammer hinzugefügt werden"
+    "keepFailed": "Das konnte nicht zur Vorratskammer hinzugefügt werden",
+    "addToBring": "Zu Bring! hinzufügen",
+    "bringAdded": "{count} Zutaten zu {list} hinzugefügt",
+    "bringFailed": "Zutaten konnten nicht zu Bring! hinzugefügt werden"
   },
   "picker": {
     "unlink": "Produkt entkoppeln",

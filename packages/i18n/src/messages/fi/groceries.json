@@ -130,7 +130,10 @@
     "noAisle": "Ei osastoa",
     "toBuy": "Ostettavat",
     "inPantry": "Ruokakomerossasi",
-    "keepFailed": "Sitä ei voitu lisätä ruokakomeroon"
+    "keepFailed": "Sitä ei voitu lisätä ruokakomeroon",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Poista tuotelinkitys",

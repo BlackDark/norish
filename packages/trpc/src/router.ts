@@ -1,5 +1,6 @@
 import { adminRouter } from "./routers/admin";
 import { archive } from "./routers/archive";
+import { bringRouter } from "./routers/bring";
 import { caldavRouter, caldavSubscriptions } from "./routers/caldav";
 import { calendarRouter } from "./routers/calendar";
 import { configRouter } from "./routers/config";
@@ -35,6 +36,7 @@ export const appRouter = router({
   user: userRouter,
   caldav: caldavRouter,
   caldavSubscriptions: caldavSubscriptions,
+  bring: bringRouter,
   config: configRouter,
   archive,
   favorites: favoritesRouter,

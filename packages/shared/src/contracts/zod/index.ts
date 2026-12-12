@@ -13,6 +13,7 @@ export * from "./recipe-videos";
 export * from "./household";
 export * from "./caldav-config";
 export * from "./caldav-sync-status";
+export * from "./bring-config";
 export * from "./groceries";
 export * from "./recurring-groceries";
 export * from "./stores";

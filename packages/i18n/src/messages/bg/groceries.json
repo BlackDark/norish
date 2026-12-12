@@ -130,7 +130,10 @@
     "noAisle": "Без пътека",
     "toBuy": "За купуване",
     "inPantry": "В килера ви",
-    "keepFailed": "Не можа да бъде добавен в килера"
+    "keepFailed": "Не можа да бъде добавен в килера",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Премахни връзката с продукта",

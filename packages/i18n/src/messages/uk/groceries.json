@@ -130,7 +130,10 @@
     "noAisle": "Без відділу",
     "toBuy": "Купити",
     "inPantry": "У вашій коморі",
-    "keepFailed": "Не вдалося додати це до комори"
+    "keepFailed": "Не вдалося додати це до комори",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Відв’язати товар",

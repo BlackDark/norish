@@ -130,7 +130,10 @@
     "noAisle": "Ingen avdelning",
     "toBuy": "Att köpa",
     "inPantry": "I ditt skafferi",
-    "keepFailed": "Det gick inte att lägga till i skafferiet"
+    "keepFailed": "Det gick inte att lägga till i skafferiet",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Ta bort produktkoppling",

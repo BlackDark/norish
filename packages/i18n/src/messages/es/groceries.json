@@ -130,7 +130,10 @@
     "noAisle": "Sin pasillo",
     "toBuy": "Por comprar",
     "inPantry": "En tu despensa",
-    "keepFailed": "No se pudo añadir a la despensa"
+    "keepFailed": "No se pudo añadir a la despensa",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Desvincular producto",

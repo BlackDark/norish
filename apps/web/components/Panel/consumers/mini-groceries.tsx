@@ -19,6 +19,8 @@ import type { ScaledFood } from "@norish/shared-react/groceries";
 import type { EditedIngredient } from "@norish/shared/lib/grocery-lines";
 import {
   useAddAtOnce,
+  useBringConfigQuery,
+  useBringMutations,
   useGroceriesPantryAndCatalogueSubscriptions,
   useGroceryLines,
 } from "@norish/shared-react/groceries";
@@ -102,6 +104,9 @@ function MiniGroceriesContent({
     inPantrySelectedCount,
     controls,
   } = useGroceryLines(scaledIngredients, editedIngredients);
+  const { data: bringConfig } = useBringConfigQuery();
+  const { addBringItems, isAddingToBring } = useBringMutations();
+  const bringReady = Boolean(bringConfig?.enabled && bringConfig.listUuid);
 
   useGroceriesPantryAndCatalogueSubscriptions();
   useRecipeSubscription(recipeId);
@@ -133,6 +138,23 @@ function MiniGroceriesContent({
   };
   const handleConfirm = () => {
     void addTicked().then((added) => added && onOpenChange(false));
+  };
+  const handleAddToBring = () => {
+    const picked = scaledIngredients
+      .filter((item) => controls.isSelected(item.id))
+      .map((item) => {
+        const edited = editedIngredients[item.id];
+        const { amount, unit } = edited ?? item;
+        const spec = formatAmountUnit(amount, unit);
+
+        return {
+          name: edited?.name ?? item.ingredientName,
+          spec: spec || undefined,
+        };
+      });
+
+    if (picked.length === 0) return;
+    void addBringItems(picked).then(() => onOpenChange(false));
   };
 
   /**
@@ -322,9 +344,22 @@ function MiniGroceriesContent({
       {!isLoading && scaledIngredients.length > 0 && (
         <Panel.Footer>
           <ActionButtonGroup>
+            {bringReady && (
+              <Button
+                isDisabled={
+                  selectedCount + inPantrySelectedCount === 0 || isAdding || isAddingToBring
+                }
+                variant="secondary"
+                onPress={handleAddToBring}
+              >
+                {t("addToBring")}
+              </Button>
+            )}
             <ActionButton
               action="add"
-              isDisabled={selectedCount + inPantrySelectedCount === 0 || isAdding}
+              isDisabled={
+                selectedCount + inPantrySelectedCount === 0 || isAdding || isAddingToBring
+              }
               onPress={handleConfirm}
             >
               {tActions("add")}

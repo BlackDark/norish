@@ -130,7 +130,10 @@
     "noAisle": "Aucun rayon",
     "toBuy": "À acheter",
     "inPantry": "Dans votre garde-manger",
-    "keepFailed": "Impossible de l'ajouter au garde-manger"
+    "keepFailed": "Impossible de l'ajouter au garde-manger",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "Dissocier le produit",

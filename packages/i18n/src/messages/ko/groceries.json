@@ -130,7 +130,10 @@
     "noAisle": "통로 없음",
     "toBuy": "살 것",
     "inPantry": "팬트리에 있음",
-    "keepFailed": "팬트리에 추가하지 못했습니다"
+    "keepFailed": "팬트리에 추가하지 못했습니다",
+    "addToBring": "Add to Bring!",
+    "bringAdded": "Added {count} items to {list}",
+    "bringFailed": "Could not add ingredients to Bring!"
   },
   "picker": {
     "unlink": "상품 연결 해제",

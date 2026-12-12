@@ -18,6 +18,7 @@ export * from "@norish/db/repositories/cuisines";
 export * from "@norish/db/repositories/api-keys";
 export * from "@norish/db/repositories/caldav-config";
 export * from "@norish/db/repositories/caldav-sync-status";
+export * from "@norish/db/repositories/bring-config";
 export * from "@norish/db/repositories/users";
 export * from "@norish/db/repositories/server-config";
 export * from "@norish/db/repositories/favorites";
