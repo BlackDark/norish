@@ -117,17 +117,27 @@ export class BringClient {
     }
 
     if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel();
       throw new BringAuthError("Invalid Bring! email or password", response.status);
     }
 
     if (!response.ok) {
+      await response.body?.cancel();
       throw new BringRequestError(
         `Bring! login failed with HTTP ${response.status}`,
         response.status
       );
     }
 
-    const parsed = BringAuthResponseSchema.safeParse(await response.json());
+    let raw: unknown;
+
+    try {
+      raw = await response.json();
+    } catch {
+      throw new BringRequestError("Bring! login returned invalid JSON", response.status);
+    }
+
+    const parsed = BringAuthResponseSchema.safeParse(raw);
 
     if (!parsed.success) {
       throw new BringRequestError("Unexpected Bring! login response");
@@ -168,17 +178,27 @@ export class BringClient {
     }
 
     if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel();
       throw new BringAuthError("Bring! authentication rejected", response.status);
     }
 
     if (!response.ok) {
+      await response.body?.cancel();
       throw new BringRequestError(
         `Loading Bring! lists failed with HTTP ${response.status}`,
         response.status
       );
     }
 
-    const parsed = BringListsResponseSchema.safeParse(await response.json());
+    let raw: unknown;
+
+    try {
+      raw = await response.json();
+    } catch {
+      throw new BringRequestError("Bring! lists endpoint returned invalid JSON", response.status);
+    }
+
+    const parsed = BringListsResponseSchema.safeParse(raw);
 
     if (!parsed.success) {
       throw new BringRequestError("Unexpected Bring! lists response");
@@ -190,6 +210,7 @@ export class BringClient {
   async batchAddItems(listUuid: string, items: BringItemInputDto[]): Promise<void> {
     if (items.length === 0) return;
 
+    const headers = this.authHeaders({ "Content-Type": "application/json" });
     const payload = {
       changes: items.map((item) => ({
         accuracy: "0.0",
@@ -210,7 +231,7 @@ export class BringClient {
         `${this.baseUrl}/v2/bringlists/${encodeURIComponent(listUuid)}/items`,
         {
           method: "PUT",
-          headers: this.authHeaders({ "Content-Type": "application/json" }),
+          headers,
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(BRING_TIMEOUT_MS),
         }
@@ -222,14 +243,18 @@ export class BringClient {
     }
 
     if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel();
       throw new BringAuthError("Bring! authentication rejected", response.status);
     }
 
     if (!response.ok) {
+      await response.body?.cancel();
       throw new BringRequestError(
         `Adding items to Bring! failed with HTTP ${response.status}`,
         response.status
       );
     }
+
+    await response.body?.cancel();
   }
 }

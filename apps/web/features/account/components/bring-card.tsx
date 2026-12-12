@@ -39,25 +39,26 @@ export default function BringCard() {
 
   const selectedListName =
     availableLists.find((list) => list.listUuid === selectedListUuid)?.name ??
-    config?.listName ??
-    null;
+    (selectedListUuid && selectedListUuid === config?.listUuid ? config.listName : null);
 
-  const canTest = email.trim().length > 0 && (password.trim().length > 0 || Boolean(config));
+  const canTest = email.trim().length > 0 && (password.length > 0 || Boolean(config));
   const canSave = canTest && (!enabled || Boolean(selectedListUuid));
 
   const handleTest = async () => {
     if (!canTest) return;
 
-    const result = await testConnection({
+    const loadedLists = await testConnection({
       email: email.trim(),
-      password: password.trim() || undefined,
+      password: password.length > 0 ? password : undefined,
     });
 
-    setLists(result.lists);
-    if (!selectedListUuid && result.lists[0]) {
-      setSelectedListUuidDraft(result.lists[0].listUuid);
+    if (!loadedLists) return;
+
+    setLists(loadedLists);
+    if (!loadedLists.some((list) => list.listUuid === selectedListUuid)) {
+      setSelectedListUuidDraft(loadedLists[0]?.listUuid ?? null);
     }
-    if (enabledDraft === null && !config) {
+    if (enabledDraft === null && !config && loadedLists.length > 0) {
       setEnabledDraft(true);
     }
   };
@@ -65,14 +66,17 @@ export default function BringCard() {
   const handleSave = async () => {
     if (!canSave) return;
 
-    await saveConfig({
+    const ok = await saveConfig({
       version: config?.version,
       email: email.trim(),
-      password: password.trim() || undefined,
+      password: password.length > 0 ? password : undefined,
       listUuid: selectedListUuid,
       listName: selectedListName,
       enabled,
     });
+
+    if (!ok) return;
+
     setPassword("");
     setEmailDraft(null);
     setSelectedListUuidDraft(undefined);
@@ -80,12 +84,15 @@ export default function BringCard() {
   };
 
   const handleDisconnect = async () => {
-    await deleteConfig(config?.version);
-    setEmailDraft("");
+    const ok = await deleteConfig(config?.version);
+
+    if (!ok) return;
+
+    setEmailDraft(null);
     setPassword("");
     setLists([]);
-    setSelectedListUuidDraft(null);
-    setEnabledDraft(false);
+    setSelectedListUuidDraft(undefined);
+    setEnabledDraft(null);
   };
 
   return (
@@ -151,11 +158,21 @@ export default function BringCard() {
         </SettingRow>
 
         <ActionButtonGroup>
-          <ActionButton action="save" isDisabled={!canSave || isSaving} onPress={handleSave}>
+          <ActionButton
+            action="save"
+            isDisabled={!canSave || isSaving}
+            isPending={isSaving}
+            onPress={handleSave}
+          >
             {t("save")}
           </ActionButton>
           {config && (
-            <ActionButton action="delete" isDisabled={isDeleting} onPress={handleDisconnect}>
+            <ActionButton
+              action="delete"
+              isDisabled={isDeleting}
+              isPending={isDeleting}
+              onPress={handleDisconnect}
+            >
               {t("disconnect")}
             </ActionButton>
           )}

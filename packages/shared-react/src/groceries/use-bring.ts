@@ -95,7 +95,10 @@ export function useBringMutations() {
 
   return {
     testConnection: (input: { email: string; password?: string }) =>
-      testConnectionMutation.mutateAsync(input),
+      testConnectionMutation
+        .mutateAsync(input)
+        .then((result) => result.lists)
+        .catch(() => null),
     isTesting: testConnectionMutation.isPending,
     saveConfig: (input: {
       version?: number;
@@ -104,11 +107,23 @@ export function useBringMutations() {
       listUuid: string | null;
       listName: string | null;
       enabled: boolean;
-    }) => saveConfigMutation.mutateAsync(input),
+    }) =>
+      saveConfigMutation
+        .mutateAsync(input)
+        .then(() => true)
+        .catch(() => false),
     isSaving: saveConfigMutation.isPending,
-    deleteConfig: (version?: number) => deleteConfigMutation.mutateAsync({ version }),
+    deleteConfig: (version?: number) =>
+      deleteConfigMutation
+        .mutateAsync({ version })
+        .then(() => true)
+        .catch(() => false),
     isDeleting: deleteConfigMutation.isPending,
-    addBringItems: (items: BringItemInputDto[]) => addItemsMutation.mutateAsync({ items }),
+    addBringItems: (items: BringItemInputDto[]) =>
+      addItemsMutation
+        .mutateAsync({ items })
+        .then(() => true)
+        .catch(() => false),
     isAddingToBring: addItemsMutation.isPending,
   };
 }

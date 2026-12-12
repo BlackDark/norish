@@ -124,4 +124,25 @@ describe("BringClient", () => {
     await client.batchAddItems("list-1", []);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("throws BringAuthError when batchAddItems is called before login", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    const client = new BringClient({ fetchImpl: fetchMock });
+
+    await expect(client.batchAddItems("list-1", [{ name: "Milk" }])).rejects.toBeInstanceOf(
+      BringAuthError
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("throws BringRequestError when Bring! returns non-JSON on a 200 response", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("<html>proxy error</html>", { status: 200 }));
+    const client = new BringClient({ fetchImpl: fetchMock });
+
+    await expect(client.login("user@example.com", "pass")).rejects.toBeInstanceOf(
+      BringRequestError
+    );
+  });
 });

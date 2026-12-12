@@ -64,9 +64,16 @@ export async function getBringConfigWithoutPassword(
 
   if (!config) return null;
 
-  const { password: _password, ...withoutPassword } = decryptConfig(config);
-
-  return withoutPassword;
+  return {
+    userId: config.userId,
+    email: decrypt(config.emailEnc),
+    listUuid: config.listUuid,
+    listName: config.listName,
+    enabled: config.enabled,
+    version: config.version,
+    createdAt: config.createdAt,
+    updatedAt: config.updatedAt,
+  };
 }
 
 export async function saveBringConfig(

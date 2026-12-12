@@ -25,14 +25,19 @@ const TestBringConnectionInputSchema = z.object({
   password: z.string().optional(),
 });
 
-const SaveBringConfigProcedureInputSchema = z.object({
-  version: z.number().int().positive().optional(),
-  email: z.email(),
-  password: z.string().optional(),
-  listUuid: z.string().min(1).nullable().optional(),
-  listName: z.string().max(200).nullable().optional(),
-  enabled: z.boolean(),
-});
+const SaveBringConfigProcedureInputSchema = z
+  .object({
+    version: z.number().int().positive().optional(),
+    email: z.email(),
+    password: z.string().optional(),
+    listUuid: z.string().min(1).nullable().optional(),
+    listName: z.string().max(200).nullable().optional(),
+    enabled: z.boolean(),
+  })
+  .refine((data) => !data.enabled || Boolean(data.listUuid), {
+    message: "A Bring! shopping list must be selected when Bring! is enabled",
+    path: ["listUuid"],
+  });
 
 const DeleteBringConfigInputSchema = z.object({
   version: z.number().int().positive().optional(),
@@ -42,10 +47,15 @@ const AddBringItemsInputSchema = z.object({
   items: z.array(BringItemInputSchema).min(1).max(200),
 });
 
+/**
+ * Map upstream Bring! errors to tRPC errors. Never use `UNAUTHORIZED` here: the client
+ * `createUnauthorizedLink` treats any tRPC `UNAUTHORIZED` as an expired Norish session and signs
+ * the user out.
+ */
 function mapBringError(error: unknown): TRPCError {
   if (error instanceof BringAuthError) {
     return new TRPCError({
-      code: "UNAUTHORIZED",
+      code: "BAD_REQUEST",
       message: error.message,
       cause: error,
     });
@@ -76,7 +86,7 @@ export const bringRouter = router({
   testConnection: authedProcedure
     .input(TestBringConnectionInputSchema)
     .mutation(async ({ ctx, input }): Promise<{ ok: true; lists: BringListDto[] }> => {
-      let password = input.password?.trim();
+      let password = input.password && input.password.length > 0 ? input.password : undefined;
 
       if (!password) {
         const existing = await getBringConfigDecrypted(ctx.user.id);
@@ -108,7 +118,7 @@ export const bringRouter = router({
     .input(SaveBringConfigProcedureInputSchema)
     .mutation(async ({ ctx, input }): Promise<UserBringConfigWithoutPasswordDto> => {
       const userId = ctx.user.id;
-      let password = input.password?.trim();
+      let password = input.password && input.password.length > 0 ? input.password : undefined;
 
       if (!password) {
         const existing = await getBringConfigDecrypted(userId);
@@ -133,28 +143,22 @@ export const bringRouter = router({
       });
 
       if (result.stale) {
-        const current = await getBringConfigWithoutPassword(userId);
-
-        if (!current) {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: "Bring! configuration changed before this update was applied",
-          });
-        }
-
-        return current;
-      }
-
-      const saved = await getBringConfigWithoutPassword(userId);
-
-      if (!saved) {
         throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to retrieve saved Bring! configuration",
+          code: "CONFLICT",
+          message: "Bring! configuration changed before this update was applied",
         });
       }
 
-      return saved;
+      return {
+        userId: result.value.userId,
+        email: input.email,
+        listUuid: result.value.listUuid,
+        listName: result.value.listName,
+        enabled: result.value.enabled,
+        version: result.value.version,
+        createdAt: result.value.createdAt,
+        updatedAt: result.value.updatedAt,
+      };
     }),
 
   deleteConfig: authedProcedure

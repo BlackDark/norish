@@ -145,16 +145,19 @@ function MiniGroceriesContent({
       .map((item) => {
         const edited = editedIngredients[item.id];
         const { amount, unit } = edited ?? item;
-        const spec = formatAmountUnit(amount, unit);
+        const name = (edited?.name ?? item.ingredientName).trim().slice(0, 200);
+        const spec = formatAmountUnit(amount, unit)?.trim().slice(0, 200);
 
         return {
-          name: edited?.name ?? item.ingredientName,
+          name,
           spec: spec || undefined,
         };
-      });
+      })
+      .filter((item) => item.name.length > 0)
+      .slice(0, 200);
 
     if (picked.length === 0) return;
-    void addBringItems(picked).then(() => onOpenChange(false));
+    void addBringItems(picked).then((added) => added && onOpenChange(false));
   };
 
   /**
