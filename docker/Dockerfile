@@ -3,6 +3,11 @@
 # The runtime stage is this Alpine with the node binary alone, so the pair moves together.
 ARG NODE_VERSION=26.13.1
 ARG ALPINE_VERSION=3.24
+# Default (`full`) builds .next inside Docker. Pass
+# `--build-arg NEXT_BUILD_STAGE=prebuilt --build-context prebuilt-next=<dir>`
+# to reuse a prebuilt `.next` output and skip devDependencies + Next.js build
+# in per-architecture packaging builds.
+ARG NEXT_BUILD_STAGE=full
 
 ##############################
 # Base image for the build stages
@@ -23,7 +28,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 FROM base AS builder-base
 
 RUN --mount=type=bind,source=package.json,target=/tmp/package.json \
-  npm install -g "$(node -p "require('/tmp/package.json').packageManager")"
+  npm install -g "$(node -p "require('/tmp/package.json').packageManager")" esbuild@0.28.2
+
+# Allows docker/compile-workspace.mjs to resolve the global esbuild in the
+# production-only deploy stage where devDependencies are not installed.
+ENV NODE_PATH=/usr/local/lib/node_modules
 
 # The store lives on a cache mount, so pnpm cannot hard link from it into /app.
 # Named explicitly, pnpm copies from it instead of starting a second store
@@ -94,9 +103,9 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
   SKIP_PARSER_API_INSTALL=1 pnpm install --frozen-lockfile --allow-build '!ffmpeg-static'
 
 ##############################
-# Build stage
+# Build stage (full in-Docker Next.js build, default)
 ##############################
-FROM builder-base AS build
+FROM builder-base AS web-build-full
 
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
@@ -125,10 +134,35 @@ ENV NODE_ENV=production \
 # Build only @norish/web and its workspace dependencies (skips unused apps like
 # @norish/landing). The image takes .next as it is, less what only the build and
 # the tracer read: the caches, the type output, source maps and the trace files.
-RUN pnpm exec turbo run build --filter=@norish/web... && \
+RUN --mount=type=cache,target=/app/.turbo/cache \
+  pnpm exec turbo run build --filter=@norish/web... && \
   rm -rf apps/web/.next/cache apps/web/.next/trace \
   apps/web/.next/dev apps/web/.next/diagnostics apps/web/.next/types && \
   find apps/web/.next -type f \( -name '*.map' -o -name '*.nft.json' \) -delete
+
+##############################
+# Prebuilt .next stage (used when NEXT_BUILD_STAGE=prebuilt)
+##############################
+FROM scratch AS prebuilt-next
+
+FROM scratch AS web-build-prebuilt
+COPY --from=prebuilt-next / /app/apps/web/.next/
+
+FROM web-build-${NEXT_BUILD_STAGE} AS web-build
+
+##############################
+# Production deploy & workspace compilation stage
+##############################
+FROM builder-base AS deploy
+
+WORKDIR /app
+
+COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml patches \
+  apps/*/package.json tooling/*/package.json ./
+COPY packages ./packages
+COPY apps/web/server ./apps/web/server
+COPY docker/compile-workspace.mjs ./docker/compile-workspace.mjs
+COPY --from=web-build /app/apps/web/.next/required-server-files.json ./apps/web/.next/required-server-files.json
 
 # Create the production deployment with pnpm deploy, isolated like every
 # other install: node_modules/.pnpm is the store, and every package, the
@@ -149,7 +183,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
   find next@*/node_modules/next -name '*.runtime.dev.js' -delete && \
   # The production runtimes (compiled/next-server) carry React inside them and the server loads
   # the react package, so Next's own React copies never load. Fails if config asks experimental React.
-  node -e "if (require('/app/apps/web/node_modules/next/dist/lib/needs-experimental-react') \
+  node -e "if (require('/app/deploy/node_modules/next/dist/lib/needs-experimental-react') \
   .needsExperimentalReact(require('/app/apps/web/.next/required-server-files.json').config)) \
   throw new Error('next.config selects experimental React: keep its builds')" && \
   N=$(echo next@*/node_modules/next/dist) && \
@@ -298,29 +332,29 @@ RUN if [ "${UID}" != "1000" ] || [ "${GID}" != "1000" ]; then \
 # --- Minimal Next.js runtime files for the custom server ---
 # The custom server runs from source, so only the built `.next` output comes
 # over: it reads Next's config from .next/required-server-files.json.
-COPY --from=build --chown=${UID}:${GID} /app/apps/web/.next/ ./apps/web/.next/
+COPY --from=web-build --chown=${UID}:${GID} /app/apps/web/.next/ ./apps/web/.next/
 
 # --- Production node_modules from pnpm deploy (complete runtime deps) ---
 # It stays at /app/node_modules: Next's links in .next/node_modules (pg, pino,
 # sharp) point at ../../../../node_modules/.pnpm/…, which resolves only from here.
-COPY --from=build --chown=${UID}:${GID} /app/deploy/node_modules/ ./node_modules/
+COPY --from=deploy --chown=${UID}:${GID} /app/deploy/node_modules/ ./node_modules/
 
 # --- Public assets and the parser ---
-COPY --from=build --chown=${UID}:${GID} /app/apps/web/public/ ./apps/web/public/
+COPY --chown=${UID}:${GID} apps/web/public/ ./apps/web/public/
 COPY --from=parser-venv --chown=${UID}:${GID} /app/apps/parser-api/ ./apps/parser-api/
 COPY --from=parser-venv --chown=${UID}:${GID} /app/.uv/python/ /app/.uv/python/
 
 # --- Custom server, compiled to JavaScript ---
 # Its package.json says "type": "module". The hooks resolve the compiled workspace's
 # extensionless imports in the server's own thread.
-COPY --from=build --chown=${UID}:${GID} /app/apps/web/server/ ./apps/web/server/
-COPY --from=build --chown=${UID}:${GID} /app/apps/web/package.json ./apps/web/package.json
+COPY --from=deploy --chown=${UID}:${GID} /app/apps/web/server/ ./apps/web/server/
+COPY --chown=${UID}:${GID} apps/web/package.json ./apps/web/package.json
 COPY --chown=${UID}:${GID} docker/compiled-workspace-hooks.mjs ./compiled-workspace-hooks.mjs
 
 # --- Workspace packages: package.json and a src link into the deployed copy ---
 # The code runs from node_modules; the links serve the data files read from
 # packages/<dir>/src (AI prompts, migrations, the icon set).
-COPY --from=build --chown=${UID}:${GID} /app/runtime-packages/ ./packages/
+COPY --from=deploy --chown=${UID}:${GID} /app/runtime-packages/ ./packages/
 
 # Uploads' subdirectories (recipes/, avatars/, video-temp/) are created on demand;
 # /app/bin/yt-dlp is the parser venv's entry point (its yt-dlp group).
