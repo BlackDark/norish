@@ -153,6 +153,9 @@ jobs:
             turbo-build-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build
+        env:
+          # Type check runs in its own parallel job; skip Next's duplicate tsc pass when supported.
+          SKIP_NEXT_TYPECHECK: "1"
         run: pnpm run build
 
       # The landing deploy runs this wrangler from the lockfile; a broken install
@@ -160,38 +163,80 @@ jobs:
       - name: Wrangler
         run: pnpm --filter @norish/landing exec wrangler --version
 
+      # Share the built .next across all root E2E shards so they do not rebuild
+      # @norish/web 8 separate times. Pack with tar to preserve .next/node_modules
+      # symlinks and keep apps/web/.next/cache on disk for post-job cache save.
+      - name: Pack built .next for E2E
+        run: |
+          set -euo pipefail
+          tar \
+            --exclude='./cache' \
+            --exclude='./trace' \
+            --exclude='./dev' \
+            --exclude='./diagnostics' \
+            --exclude='./types' \
+            --exclude='*.map' \
+            --exclude='*.nft.json' \
+            -czf /tmp/ci-web-next.tar.gz \
+            -C apps/web/.next .
+
+      - name: Upload built .next for E2E
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-web-next
+          path: /tmp/ci-web-next.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
   # One Playwright worker per shard (see the E2E config): a worker is a whole
   # stack, and a second one on a 4-vCPU runner slows both into timing reds.
   # Shards split at file granularity while `fullyParallel` is off, so a
   # serial spec stays whole, and are balanced by test count, not duration:
-  # when one runs well past the main job, add a shard rather than reordering.
+  # 8 shards across ~74 spec files keeps each shard around 2.5–3 minutes.
   e2e:
-    name: Browser E2E (${{ matrix.shard == 'base-path' && 'base path' || format('{0}/4', matrix.shard) }})
-    runs-on: ubuntu-latest
-    # On 2026-10-05 the unsharded suite hit 30 minutes at test 130 of 147.
-    timeout-minutes: 30
+    name: Browser E2E (${{ matrix.shard }}/8)
+    needs: [build]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # A build for a base path runs only the base-path project (see the E2E config).
-        shard: [1, 2, 3, 4, base-path]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup toolchain and install dependencies
+      - name: Setup toolchain and install web dependencies
         uses: ./tooling/github/setup
+        with:
+          install-filter: "@norish/web..."
 
-      # The suites boot the server's source with the built .next (the harness at
-      # apps/web/__tests__/e2e/harness/production-stack.ts), so the web app and
-      # what it depends on is all a shard builds.
-      - name: Build
-        env:
-          NEXT_PUBLIC_BASE_PATH: ${{ matrix.shard == 'base-path' && '/norish' || '' }}
-        run: pnpm run build --filter=@norish/web...
+      - name: Download built .next
+        uses: actions/download-artifact@v8
+        with:
+          name: ci-web-next
+          path: /tmp
 
-      - name: Install Playwright browsers
+      - name: Extract built .next
+        run: |
+          set -euo pipefail
+          mkdir -p apps/web/.next
+          tar -xzf /tmp/ci-web-next.tar.gz -C apps/web/.next
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm --filter @norish/web exec playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @norish/web exec playwright install-deps chromium
 
       # setup-uv stopped publishing floating major tags with v8; pin exactly.
       - name: Install uv
@@ -207,7 +252,7 @@ jobs:
         run: pnpm --filter @norish/parser-api run install:deps
 
       - name: Browser E2E
-        run: pnpm --filter @norish/web run test:e2e ${{ matrix.shard != 'base-path' && format('--shard={0}/4', matrix.shard) || '' }}
+        run: pnpm --filter @norish/web run test:e2e --shard=${{ matrix.shard }}/8
 
       - name: Upload traces and results on failure
         if: failure()
@@ -218,4 +263,72 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           # Playwright keeps .last-run.json and in-flight artifacts under dot-names.
+          include-hidden-files: true
+
+  # Runs immediately in parallel with `build` because it requires a separate
+  # NEXT_PUBLIC_BASE_PATH=/norish build.
+  e2e-base-path:
+    name: Browser E2E (base path)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install web dependencies
+        uses: ./tooling/github/setup
+        with:
+          install-filter: "@norish/web..."
+
+      - name: Cache Turbo and Next.js build
+        uses: actions/cache@v6
+        with:
+          path: |
+            .turbo/cache
+            apps/web/.next/cache
+          key: turbo-e2e-basepath-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-e2e-basepath-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-e2e-basepath-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build
+        env:
+          NEXT_PUBLIC_BASE_PATH: /norish
+          SKIP_NEXT_TYPECHECK: "1"
+        run: pnpm run build --filter=@norish/web...
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @norish/web exec playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @norish/web exec playwright install-deps chromium
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          cache-dependency-glob: apps/parser-api/uv.lock
+
+      - name: Install the embedded parser runtime
+        run: pnpm --filter @norish/parser-api run install:deps
+
+      - name: Browser E2E
+        run: pnpm --filter @norish/web run test:e2e
+
+      - name: Upload traces and results on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results-base-path
+          path: ${{ runner.temp }}/norish-e2e-results
+          retention-days: 7
+          if-no-files-found: ignore
           include-hidden-files: true
