@@ -71,15 +71,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo docker system prune -af
-          df -h
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -135,7 +126,7 @@ jobs:
             fi
             {
               echo "outputs=type=image,name=${PRIMARY},push-by-digest=true,name-canonical=true,push=true"
-              echo "cache-to=type=registry,ref=${CACHE}:${ARCH},mode=max,image-manifest=true,oci-mediatypes=true"
+              echo "cache-to=type=registry,ref=${CACHE}:${ARCH},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3"
             } >> "$GITHUB_OUTPUT"
           else
             # cacheonly: build every stage, keep nothing. The point of a test
@@ -199,9 +190,6 @@ jobs:
           path: /tmp/digests
           pattern: digests-*
           merge-multiple: true
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
 
       - name: Login to container registry
         uses: ./tooling/github/registry-login
