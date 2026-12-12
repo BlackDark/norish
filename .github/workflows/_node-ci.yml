@@ -100,6 +100,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup toolchain and install dependencies
+        id: setup
         uses: ./tooling/github/setup
 
       - name: Cache Turbo
@@ -113,11 +114,13 @@ jobs:
 
       # The parser's own tests run under uv, as the E2E job installs it.
       - name: Install uv
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: astral-sh/setup-uv@v10.3.3
         with:
           cache-dependency-glob: apps/parser-api/uv.lock
 
       - name: Install the embedded parser runtime
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm --filter @norish/parser-api run install:deps
 
       # Unit tests need NODE_ENV=test: under the workflow-wide "production"
@@ -125,6 +128,7 @@ jobs:
       # that reaches one dies with "No such built-in module: node:" before a
       # single test runs.
       - name: Tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm run test:run
         env:
           NODE_ENV: test
