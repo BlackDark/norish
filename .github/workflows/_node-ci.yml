@@ -17,20 +17,72 @@ permissions:
   contents: read
 
 jobs:
-  # The gates share one job on purpose. Actions jobs do not share a
-  # filesystem, so every extra job pays another checkout plus a full
-  # `pnpm install`, and any build it depends on has to be redone. Running them
-  # in sequence costs a few minutes of wall clock and saves the reinstalls.
-  # The browser E2E is the exception: at ~20 minutes it was two thirds of the
-  # run, so it is sharded across jobs below and pays its own install and build
-  # in each, in parallel with this one.
-  verify:
-    # Named for what it runs, not for its role: this is the only check covering
-    # the unit tests now that they are steps rather than their own job, and
-    # "Verify" gave no hint that a red here could be a failing test.
-    name: Build, test & lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  # Split static checks, typecheck, unit tests, and build into parallel arm64
+  # jobs: setup + pnpm install takes ~25s from cache, whereas running all four
+  # serially on one amd64 runner took ~11.5 minutes.
+  static:
+    name: Static checks
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install dependencies
+        id: setup
+        uses: ./tooling/github/setup
+
+      - name: Cache Turbo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-static-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Dependency cycles
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm run deps:cycles
+
+      # "format:check", not "format" — the latter writes, which on a throwaway
+      # checkout means the gate reformats the runner's copy and then passes
+      # whatever the branch happens to look like.
+      - name: Format check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm run format:check
+
+      - name: Lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm run lint
+
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install dependencies
+        uses: ./tooling/github/setup
+
+      - name: Cache Turbo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-typecheck-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-typecheck-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-typecheck-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Type check
+        run: pnpm run typecheck
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
     # The unit tests whose code publishes realtime events need a live Valkey, as the dev stack gives
     # them locally; without one each publish waits out the client's 5 s command timeout.
     services:
@@ -48,43 +100,24 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup toolchain and install dependencies
-        id: setup
         uses: ./tooling/github/setup
 
-      # Gate order is cheapest-first so a trivial break reports in a minute
-      # instead of behind the build.
-      #
-      # Each gate is guarded on the *install* rather than on the gate before
-      # it, so one red gate still lets the rest report. That preserves what the
-      # old `fail-fast: false` matrix gave us now that they share a job.
-      - name: Dependency cycles
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm run deps:cycles
-
-      # "format:check", not "format" — the latter writes, which on a throwaway
-      # checkout means the gate reformats the runner's copy and then passes
-      # whatever the branch happens to look like.
-      - name: Format check
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm run format:check
-
-      - name: Lint
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm run lint
-
-      - name: Type check
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pnpm run typecheck
+      - name: Cache Turbo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-test-${{ runner.os }}-${{ runner.arch }}-
 
       # The parser's own tests run under uv, as the E2E job installs it.
       - name: Install uv
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: astral-sh/setup-uv@v10.3.3
         with:
           cache-dependency-glob: apps/parser-api/uv.lock
 
       - name: Install the embedded parser runtime
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm --filter @norish/parser-api run install:deps
 
       # Unit tests need NODE_ENV=test: under the workflow-wide "production"
@@ -92,19 +125,39 @@ jobs:
       # that reaches one dies with "No such built-in module: node:" before a
       # single test runs.
       - name: Tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm run test:run
         env:
           NODE_ENV: test
 
+  build:
+    name: Build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install dependencies
+        uses: ./tooling/github/setup
+
+      - name: Cache Turbo and Next.js build
+        uses: actions/cache@v6
+        with:
+          path: |
+            .turbo/cache
+            apps/web/.next/cache
+            apps/landing/.next/cache
+          key: turbo-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-build-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Build
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm run build
 
       # The landing deploy runs this wrangler from the lockfile; a broken install
       # shows here instead of on the next deploy.
       - name: Wrangler
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm --filter @norish/landing exec wrangler --version
 
   # One Playwright worker per shard (see the E2E config): a worker is a whole
