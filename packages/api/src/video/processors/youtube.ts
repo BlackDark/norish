@@ -11,7 +11,9 @@ import { captionFailureAllowsTranscription } from "../errors";
 
 /**
  * YouTube video processor.
- * Prefers captions + description, falls back to audio transcription.
+ * Text-first: prefers captions (manual or auto in the original audio language) +
+ * description without downloading the video file, and only enforces the length
+ * limit / downloads audio when falling back to transcription.
  */
 export class YouTubeProcessor extends BaseVideoProcessor {
   readonly name = "YouTubeProcessor";
@@ -20,7 +22,6 @@ export class YouTubeProcessor extends BaseVideoProcessor {
     const { url, recipeId, tokens, householdCategories } = context;
 
     let audioPath: string | null = null;
-    let videoPath: string | null = null;
     let captionPath: string | null = null;
 
     try {
@@ -28,25 +29,29 @@ export class YouTubeProcessor extends BaseVideoProcessor {
 
       const metadata = await this.getMetadata(url, tokens);
 
-      await this.validateLength(url, tokens);
-
-      // Download video file
-      videoPath = await this.downloadAndConvertVideo(url, tokens);
-
-      // Try to get captions first (cheaper than audio transcription)
+      // Try to get captions first (fast, text-only, no media download)
       let captionText: string | null = null;
 
-      try {
-        log.info({ url }, "Attempting to download captions");
-        const captionResult = await downloadCaptions(url, tokens, metadata.language);
+      if (metadata.captionTrack !== null) {
+        try {
+          const captionTarget = metadata.captionTrack ?? metadata.language;
 
-        if (captionResult.found && captionResult.filePath) {
-          captionPath = captionResult.filePath;
-          captionText = await parseVttFile(captionResult.filePath);
-          log.info({ url, captionLength: captionText.length }, "Captions downloaded and parsed");
+          log.info({ url, captionTarget }, "Attempting to download captions");
+          const captionResult = await downloadCaptions(url, tokens, captionTarget);
+
+          if (captionResult.found && captionResult.filePath) {
+            captionPath = captionResult.filePath;
+            captionText = await parseVttFile(captionResult.filePath);
+            log.info({ url, captionLength: captionText.length }, "Captions downloaded and parsed");
+          }
+        } catch (captionErr) {
+          log.debug(
+            { url, err: captionErr },
+            "Could not get captions, will use audio transcription"
+          );
         }
-      } catch (captionErr) {
-        log.debug({ url, err: captionErr }, "Could not get captions, will use audio transcription");
+      } else {
+        log.debug({ url }, "Metadata reports no caption tracks; skipping caption download");
       }
 
       // Build combined text from captions + description
@@ -78,11 +83,8 @@ export class YouTubeProcessor extends BaseVideoProcessor {
 
           if (hasSteps(recipe)) {
             log.info({ url }, "Successfully extracted recipe from captions + description");
-            const savedVideo = videoPath
-              ? await this.saveVideo(videoPath, recipeId, metadata.duration)
-              : null;
 
-            return this.addVideoToRecipe(recipe, savedVideo);
+            return recipe;
           }
 
           captionRecipe = recipe;
@@ -99,8 +101,11 @@ export class YouTubeProcessor extends BaseVideoProcessor {
         }
       }
 
-      // Fall back to audio transcription
-      const recipe = await this.withTranscriptSteps(captionRecipe, async () => {
+      // Fall back to audio transcription — enforce the length limit only now that
+      // we actually need to download and transcribe audio.
+      return await this.withTranscriptSteps(captionRecipe, async () => {
+        await this.validateDuration(metadata.duration);
+
         audioPath = await this.downloadAudio(url, tokens);
         log.info({ url }, "Starting audio transcription");
 
@@ -121,17 +126,8 @@ export class YouTubeProcessor extends BaseVideoProcessor {
           householdCategories
         );
       });
-
-      const savedVideo = videoPath
-        ? await this.saveVideo(videoPath, recipeId, metadata.duration)
-        : null;
-
-      return this.addVideoToRecipe(recipe, savedVideo);
     } finally {
       await this.cleanup(audioPath, captionPath);
-      if (videoPath?.includes("video-temp")) {
-        await this.cleanup(videoPath);
-      }
     }
   }
 }
