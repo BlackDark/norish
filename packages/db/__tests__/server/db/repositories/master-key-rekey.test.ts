@@ -142,6 +142,16 @@ describe("re-keying to a new Master Key", () => {
       dinnerTime: "18:00-19:00",
       snackTime: "15:00-15:30",
     });
+    await getTestDb()
+      .insert(schema.userBringConfig)
+      .values({
+        userId,
+        emailEnc: encrypt("ada@bring.example.com"),
+        passwordEnc: encrypt("bring-password"),
+        listUuid: "list-1",
+        listName: "Groceries",
+        enabled: true,
+      });
     await createSiteAuthToken(userId, {
       domain: "example.com",
       name: "session",
@@ -545,6 +555,7 @@ const PLAIN_COLUMNS: Record<string, string[]> = {
   stores: ["name", "color", "website", "search_address"],
   tags: ["name", "name_fold"],
   user_allergies: ["name"],
+  user_bring_config: ["list_uuid", "list_name"],
   user_caldav_config: ["breakfast_time", "lunch_time", "dinner_time", "snack_time"],
   user: ["id", "preferences"],
   verification: ["id", "identifier", "value"],
