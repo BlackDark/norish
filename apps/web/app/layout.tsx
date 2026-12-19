@@ -43,6 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     settings: {
       ingredients: settings.ingredients,
       admin: { aiProcessing: settings.admin.aiProcessing, toasts: settings.admin.toasts },
+      user: { bring: settings.user.bring },
     },
   };
 
