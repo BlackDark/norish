@@ -54,6 +54,16 @@ describe("selectCaptionTrack", () => {
     ).toEqual({ lang: "ja", source: "manual" });
   });
 
+  it("prefers *-orig over a conflicting metadata.language", () => {
+    expect(
+      selectCaptionTrack({
+        language: "en",
+        subtitles: { en: [{}] },
+        automaticCaptions: { en: [{}], "ja-orig": [{}] },
+      })
+    ).toEqual({ lang: "ja-orig", source: "auto" });
+  });
+
   it("ignores live_chat and empty track arrays", () => {
     expect(
       selectCaptionTrack({

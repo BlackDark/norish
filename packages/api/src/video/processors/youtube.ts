@@ -101,11 +101,12 @@ export class YouTubeProcessor extends BaseVideoProcessor {
         }
       }
 
-      // Fall back to audio transcription — enforce the length limit only now that
-      // we actually need to download and transcribe audio.
-      return await this.withTranscriptSteps(captionRecipe, async () => {
-        await this.validateDuration(metadata.duration);
+      // Fall back to audio transcription — enforce the length limit before the
+      // fallback so an over-length video surfaces the limit error instead of
+      // being swallowed into a stepless caption recipe.
+      await this.validateDuration(metadata.duration);
 
+      return await this.withTranscriptSteps(captionRecipe, async () => {
         audioPath = await this.downloadAudio(url, tokens);
         log.info({ url }, "Starting audio transcription");
 
