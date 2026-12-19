@@ -10,6 +10,13 @@ import type { SiteAuthTokenDecryptedDto } from "@norish/shared/contracts/dto/sit
  */
 export type VideoStream = "present" | "absent" | "unknown";
 
+export interface CaptionTrackSelection {
+  /** Exact language key from yt-dlp's subtitles / automatic_captions map. */
+  lang: string;
+  /** Whether the track is a creator-uploaded manual subtitle or auto-generated caption. */
+  source: "manual" | "auto";
+}
+
 export interface VideoMetadata {
   title: string;
   description: string;
@@ -19,6 +26,12 @@ export interface VideoMetadata {
   uploadDate?: string;
   /** BCP-47 language code of the video's original audio (e.g. "en", "es") */
   language?: string;
+  /**
+   * Best available caption track selected from metadata.
+   * `null` means the metadata explicitly reported no caption tracks;
+   * `undefined` means caption availability was not included in the metadata.
+   */
+  captionTrack?: CaptionTrackSelection | null;
   /** Whether the post carries a video stream, as reported by yt-dlp. */
   videoStream: VideoStream;
 }

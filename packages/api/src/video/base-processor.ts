@@ -6,6 +6,7 @@ import {
   downloadVideoAudio,
   getFfmpegPath,
   getVideoMetadata,
+  validateVideoDuration,
   validateVideoLength,
 } from "@norish/api/video/yt-dlp";
 import { videoLogger as log } from "@norish/shared-server/logger";
@@ -40,6 +41,13 @@ export abstract class BaseVideoProcessor implements VideoProcessor {
     options?: { photoPosts?: boolean }
   ): Promise<VideoMetadata> {
     return getVideoMetadata(url, tokens, options);
+  }
+
+  /**
+   * Validate a known video duration (in seconds) against the configured maximum.
+   */
+  protected async validateDuration(duration: number): Promise<void> {
+    await validateVideoDuration(duration);
   }
 
   /**
