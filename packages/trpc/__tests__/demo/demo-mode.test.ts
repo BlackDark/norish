@@ -21,6 +21,11 @@ const paths = Object.keys(appRouter._def.procedures);
 
 // Pinned here, not read from the production list, so a dropped entry fails.
 const refused = [
+  "bring.addItems",
+  "bring.deleteConfig",
+  "bring.getConfig",
+  "bring.saveConfig",
+  "bring.testConnection",
   "caldav.checkConnection",
   "caldav.deleteConfig",
   "caldav.fetchCalendars",
