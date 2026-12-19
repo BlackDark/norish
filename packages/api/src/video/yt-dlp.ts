@@ -16,7 +16,7 @@ import { signalProcessGroup } from "@norish/shared-server/lib/signal-process-gro
 import { videoLogger as log } from "@norish/shared-server/logger";
 import { getFfmpegPath } from "@norish/shared-server/media/ffmpeg";
 
-import type { VideoMetadata, VideoStream } from "./types";
+import type { CaptionTrackSelection, VideoMetadata, VideoStream } from "./types";
 import { MediaUnavailableError } from "./errors";
 
 /** A file name no other download picks, under `prefix`. */
@@ -531,12 +531,106 @@ export type YtDlpInfo = {
   uploader?: string;
   channel?: string;
   upload_date?: string;
-  language?: string;
+  language?: string | null;
+  subtitles?: Record<string, unknown>;
+  automatic_captions?: Record<string, unknown>;
   vcodec?: string | null;
   ext?: string;
   formats?: { vcodec?: string | null }[];
   entries?: YtDlpInfo[];
 };
+
+/** Non-subtitle tracks yt-dlp includes under `subtitles` (e.g. YouTube live chat replays). */
+const IGNORED_SUBTITLE_KEYS = new Set(["live_chat"]);
+
+/** Return usable language keys from a yt-dlp subtitle map, dropping non-caption and empty entries. */
+function captionKeys(tracks: Record<string, unknown> | undefined): string[] {
+  if (!tracks || typeof tracks !== "object") return [];
+
+  return Object.entries(tracks)
+    .filter(([key, value]) => {
+      if (IGNORED_SUBTITLE_KEYS.has(key.toLowerCase())) return false;
+      if (Array.isArray(value) && value.length === 0) return false;
+
+      return true;
+    })
+    .map(([key]) => key);
+}
+
+/**
+ * Find the closest matching language key in `keys` for `targetLang` (case-insensitive):
+ * exact match -> `<target>-orig` -> `<base>-orig` -> exact `<base>` -> `<base>-*`.
+ */
+function findMatchingLang(keys: string[], targetLang: string): string | undefined {
+  const normalized = targetLang.trim().toLowerCase();
+
+  if (!normalized) return undefined;
+
+  const base = normalized.split("-")[0] ?? normalized;
+  const lowerKeys = keys.map((key) => ({ key, lower: key.toLowerCase() }));
+
+  return (
+    lowerKeys.find((k) => k.lower === normalized)?.key ??
+    lowerKeys.find((k) => k.lower === `${normalized}-orig`)?.key ??
+    lowerKeys.find((k) => k.lower === `${base}-orig`)?.key ??
+    lowerKeys.find((k) => k.lower === base)?.key ??
+    lowerKeys.find((k) => k.lower.startsWith(`${base}-`) && !k.lower.endsWith("-orig"))?.key
+  );
+}
+
+/**
+ * Pick the best caption track from yt-dlp metadata, preferring the video's original
+ * audio language and creator-uploaded manual subtitles over auto-generated captions.
+ *
+ * Returns `null` when neither manual subtitles nor automatic captions exist.
+ */
+export function selectCaptionTrack(info: {
+  language?: string | null;
+  subtitles?: Record<string, unknown>;
+  automaticCaptions?: Record<string, unknown>;
+}): CaptionTrackSelection | null {
+  const manualKeys = captionKeys(info.subtitles);
+  const autoKeys = captionKeys(info.automaticCaptions);
+
+  if (manualKeys.length === 0 && autoKeys.length === 0) return null;
+
+  const language = info.language?.trim();
+
+  if (language) {
+    const manualMatch = findMatchingLang(manualKeys, language);
+
+    if (manualMatch) return { lang: manualMatch, source: "manual" };
+
+    const autoMatch = findMatchingLang(autoKeys, language);
+
+    if (autoMatch) return { lang: autoMatch, source: "auto" };
+  }
+
+  // YouTube tags the original spoken audio's auto-captions with `-orig` (e.g. `de-orig`),
+  // even when `metadata.language` is absent or multi-language auto-dubs are present.
+  const origAutoKey = autoKeys.find((key) => key.toLowerCase().endsWith("-orig"));
+
+  if (origAutoKey) {
+    const origLang = origAutoKey.slice(0, -"-orig".length);
+    const manualOrig = findMatchingLang(manualKeys, origLang);
+
+    if (manualOrig) return { lang: manualOrig, source: "manual" };
+
+    return { lang: origAutoKey, source: "auto" };
+  }
+
+  const manualEnglish = findMatchingLang(manualKeys, "en");
+
+  if (manualEnglish) return { lang: manualEnglish, source: "manual" };
+
+  if (manualKeys[0]) return { lang: manualKeys[0], source: "manual" };
+
+  const autoEnglish = findMatchingLang(autoKeys, "en");
+
+  if (autoEnglish) return { lang: autoEnglish, source: "auto" };
+
+  return autoKeys[0] ? { lang: autoKeys[0], source: "auto" } : null;
+}
 
 /** Extensions yt-dlp reports for the still images of a photo or carousel post. */
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "heic", "gif"]);
@@ -642,6 +736,14 @@ export async function getVideoMetadata(
     const videoStream: VideoStream =
       entryStream === "unknown" ? videoStreamOf(container) : entryStream;
 
+    const language = pick("language") || undefined;
+    const subtitles = pick("subtitles");
+    const automaticCaptions = pick("automatic_captions");
+    const hasCaptionMetadata = subtitles !== undefined || automaticCaptions !== undefined;
+    const captionTrack = hasCaptionMetadata
+      ? selectCaptionTrack({ language, subtitles, automaticCaptions })
+      : undefined;
+
     return {
       title: pick("title") || "Untitled Video",
       description: pick("description") || "",
@@ -649,7 +751,8 @@ export async function getVideoMetadata(
       thumbnail: pick("thumbnail") || "",
       uploader: pick("uploader") || pick("channel") || undefined,
       uploadDate: pick("upload_date") || undefined,
-      language: pick("language") || undefined,
+      language,
+      captionTrack,
       videoStream,
     };
   } catch (error: unknown) {
@@ -766,17 +869,16 @@ export async function getMaxVideoLengthSeconds(): Promise<number> {
   return videoConfig?.maxLengthSeconds ?? SERVER_CONFIG.VIDEO_MAX_LENGTH_SECONDS;
 }
 
-export async function validateVideoLength(
-  url: string,
-  tokens?: SiteAuthTokenDecryptedDto[],
-  options?: { photoPosts?: boolean }
-): Promise<void> {
-  const metadata = await getVideoMetadata(url, tokens, options);
+/**
+ * Validate a known video duration (in seconds) against the configured maximum.
+ * Avoids an extra metadata probe when metadata has already been fetched.
+ */
+export async function validateVideoDuration(duration: number): Promise<void> {
   const maxLength = await getMaxVideoLengthSeconds();
 
-  if (metadata.duration > maxLength) {
-    const actualMinutes = Math.floor(metadata.duration / 60);
-    const actualSeconds = metadata.duration % 60;
+  if (duration > maxLength) {
+    const actualMinutes = Math.floor(duration / 60);
+    const actualSeconds = Math.floor(duration % 60);
     const maxMinutes = Math.floor(maxLength / 60);
     const maxSeconds = maxLength % 60;
 
@@ -789,6 +891,16 @@ export async function validateVideoLength(
   }
 }
 
+export async function validateVideoLength(
+  url: string,
+  tokens?: SiteAuthTokenDecryptedDto[],
+  options?: { photoPosts?: boolean }
+): Promise<void> {
+  const metadata = await getVideoMetadata(url, tokens, options);
+
+  await validateVideoDuration(metadata.duration);
+}
+
 export interface CaptionResult {
   /** Path to the downloaded caption file (VTT format) */
   filePath: string | null;
@@ -797,17 +909,17 @@ export interface CaptionResult {
 }
 
 /**
- * Download auto-generated captions/subtitles for a video.
+ * Download captions/subtitles for a video.
  * Returns the path to the VTT file if available, null otherwise.
  *
- * @param subLang - BCP-47 language code to download subtitles for (e.g. "en", "es").
- *   Pass the `language` from the video's metadata to avoid an extra network call.
- *   Defaults to "en" if omitted.
+ * @param target - Either a pre-selected `CaptionTrackSelection` from metadata
+ *   (downloading that exact manual or auto track) or a BCP-47 language code
+ *   (preferring manual subtitles, falling back to auto-generated). Defaults to "en".
  */
 export async function downloadCaptions(
   url: string,
   tokens?: SiteAuthTokenDecryptedDto[],
-  subLang?: string
+  target?: string | CaptionTrackSelection
 ): Promise<CaptionResult> {
   await ensureYtDlpBinary();
   await fs.mkdir(outputDir, { recursive: true });
@@ -816,13 +928,17 @@ export async function downloadCaptions(
 
   const auth = tokens?.length ? await buildAuthArgs(tokens, url) : null;
 
-  const resolvedSubLang = subLang ?? "en";
+  const isSelection = typeof target === "object" && target !== null;
+  const resolvedSubLang = isSelection ? target.lang : (target ?? "en");
+  const subFlags = isSelection
+    ? [target.source === "manual" ? "--write-sub" : "--write-auto-sub"]
+    : ["--write-sub", "--write-auto-sub"];
 
-  log.debug({ subLang, resolvedSubLang, url }, "Using language for subtitle download");
+  log.debug({ target, resolvedSubLang, subFlags, url }, "Using language for subtitle download");
 
   try {
     const args = [
-      "--write-auto-sub", // Download auto-generated subtitles
+      ...subFlags,
       "--skip-download", // Don't download the video itself
       "--sub-langs",
       resolvedSubLang, // Use detected original language (fixes yt-dlp#13831)
