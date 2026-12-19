@@ -594,6 +594,20 @@ export function selectCaptionTrack(info: {
 
   if (manualKeys.length === 0 && autoKeys.length === 0) return null;
 
+  // YouTube tags the original spoken audio's auto-captions with `-orig` (e.g. `de-orig`),
+  // which is more reliable than `metadata.language` when auto-dubbed or mismatched metadata
+  // is present. Prefer a manual subtitle in that original language when available.
+  const origAutoKey = autoKeys.find((key) => key.toLowerCase().endsWith("-orig"));
+
+  if (origAutoKey) {
+    const origLang = origAutoKey.slice(0, -"-orig".length);
+    const manualOrig = findMatchingLang(manualKeys, origLang);
+
+    if (manualOrig) return { lang: manualOrig, source: "manual" };
+
+    return { lang: origAutoKey, source: "auto" };
+  }
+
   const language = info.language?.trim();
 
   if (language) {
@@ -604,19 +618,6 @@ export function selectCaptionTrack(info: {
     const autoMatch = findMatchingLang(autoKeys, language);
 
     if (autoMatch) return { lang: autoMatch, source: "auto" };
-  }
-
-  // YouTube tags the original spoken audio's auto-captions with `-orig` (e.g. `de-orig`),
-  // even when `metadata.language` is absent or multi-language auto-dubs are present.
-  const origAutoKey = autoKeys.find((key) => key.toLowerCase().endsWith("-orig"));
-
-  if (origAutoKey) {
-    const origLang = origAutoKey.slice(0, -"-orig".length);
-    const manualOrig = findMatchingLang(manualKeys, origLang);
-
-    if (manualOrig) return { lang: manualOrig, source: "manual" };
-
-    return { lang: origAutoKey, source: "auto" };
   }
 
   const manualEnglish = findMatchingLang(manualKeys, "en");

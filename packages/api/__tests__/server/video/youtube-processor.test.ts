@@ -191,4 +191,23 @@ describe("a caption recipe without steps", () => {
 
     await expect(process()).resolves.toMatchObject({ name: "Caption pasta" });
   });
+
+  it("rejects over-length videos instead of silently returning a stepless caption recipe", async () => {
+    boundary.getVideoMetadata.mockResolvedValue({
+      title: "Long Pasta Video",
+      description: "A quick pasta with garlic, chilli and good olive oil. ".repeat(6),
+      duration: 900,
+      thumbnail: "",
+      captionTrack: null,
+      videoStream: "present",
+    });
+    boundary.extractRecipeFromVideo.mockResolvedValueOnce(stepless());
+    boundary.validateVideoDuration.mockRejectedValue(
+      new MediaUnavailableError("Video exceeds maximum length of 2:00 (actual: 15:00)")
+    );
+
+    await expect(process()).rejects.toThrow("Video exceeds maximum length");
+    expect(boundary.validateVideoDuration).toHaveBeenCalledWith(900);
+    expect(boundary.downloadVideoAudio).not.toHaveBeenCalled();
+  });
 });
